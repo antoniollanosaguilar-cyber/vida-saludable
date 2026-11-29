@@ -1,5 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Download, Upload } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { db } from '../db/database';
 import type {
   ActivityFactor,
@@ -8,6 +21,15 @@ import type {
   Sex,
   UserProfile,
 } from '../types/models';
+import {
+  GEMINI_VISION_MODELS,
+  getStoredGeminiApiKey,
+  getStoredGeminiModel,
+  setStoredGeminiApiKey,
+  setStoredGeminiModel,
+  testGeminiConnection,
+  type GeminiVisionModel,
+} from '../engine/plateVisionEngine';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { SamsaraLogo } from '../components/SamsaraBrand';
 import { formatKcal, getTodayDateKey } from '../utils/formatters';
@@ -85,6 +107,20 @@ export function SettingsPage({
 
   const [pendingBackup, setPendingBackup] = useState<BackupData | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Configuración local de IA (Gemini Vision)
+  const [savedGeminiKey, setSavedGeminiKey] = useState(() => getStoredGeminiApiKey());
+  const [geminiKeyDraft, setGeminiKeyDraft] = useState(() => getStoredGeminiApiKey());
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [geminiModel, setGeminiModel] = useState<GeminiVisionModel>(() =>
+    getStoredGeminiModel(),
+  );
+  const [testingGemini, setTestingGemini] = useState(false);
+  const [geminiTestFeedback, setGeminiTestFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const [showGeminiGuide, setShowGeminiGuide] = useState(false);
 
   useEffect(() => {
     setPesoText(String(profile.pesoKg));
@@ -642,7 +678,222 @@ export function SettingsPage({
           </article>
         </section>
 
-        {/* 4. Respaldo local (Offline) */}
+        {/* 4. Análisis de platos con foto (IA Gemini) */}
+        <section aria-labelledby="heading-ia-fotos" className="flex flex-col gap-gutter-md">
+          <div className="flex items-center justify-between gap-gutter-sm">
+            <h2 id="heading-ia-fotos" className="font-headline text-headline-md text-on-surface">
+              Análisis de platos (IA)
+            </h2>
+            <span
+              className={`px-2.5 py-0.5 rounded-full border font-label text-[11px] ${
+                savedGeminiKey
+                  ? 'bg-primary-container border-primary/60 text-on-primary-container'
+                  : 'bg-surface-container border-outline text-on-surface-variant'
+              }`}
+            >
+              {savedGeminiKey ? 'Activa' : 'Opcional'}
+            </span>
+          </div>
+
+          <article className="bg-surface-container border border-outline rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+            <div className="flex items-start gap-gutter-sm">
+              <span className="inline-flex items-center justify-center w-9 h-9 rounded-md bg-primary-container text-primary shrink-0">
+                <Sparkles className="w-4 h-4" aria-hidden="true" />
+              </span>
+              <p className="font-body text-body-sm text-on-surface-variant text-pretty">
+                Calcula calorías y macros sacando 1 o 2 fotos a tu plato (arriba + lateral) con tu
+                clave gratuita de <strong className="text-on-surface font-medium">Google AI Studio</strong>.
+                Se guarda solo en este dispositivo y nunca entra en tus respaldos JSON.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-gutter-xs">
+              <label
+                htmlFor="settings-gemini-key"
+                className="font-label text-label-sm text-on-surface-variant flex items-center gap-1.5"
+              >
+                <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>API key de Gemini</span>
+              </label>
+
+              <div className="relative flex items-center">
+                <input
+                  id="settings-gemini-key"
+                  type={showGeminiKey ? 'text' : 'password'}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={geminiKeyDraft}
+                  onChange={(e) => {
+                    setGeminiKeyDraft(e.target.value);
+                    setGeminiTestFeedback(null);
+                  }}
+                  placeholder="AIzaSy..."
+                  className="w-full min-h-[44px] pl-gutter-md pr-11 rounded-md bg-surface-container-high border border-outline font-mono text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowGeminiKey((v) => !v)}
+                  aria-label={showGeminiKey ? 'Ocultar API key' : 'Mostrar API key'}
+                  className="absolute right-1 inline-flex items-center justify-center w-9 h-9 rounded-md text-on-surface-variant hover:text-on-surface"
+                >
+                  {showGeminiKey ? (
+                    <EyeOff className="w-4 h-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="w-4 h-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-gutter-xs">
+              <label
+                htmlFor="settings-gemini-model"
+                className="font-label text-label-sm text-on-surface-variant"
+              >
+                Modelo de visión
+              </label>
+              <select
+                id="settings-gemini-model"
+                value={geminiModel}
+                onChange={(e) => {
+                  const nextModel = e.target.value as GeminiVisionModel;
+                  setGeminiModel(nextModel);
+                  setStoredGeminiModel(nextModel);
+                  setGeminiTestFeedback(null);
+                  onNotify('Modelo de visión actualizado.');
+                }}
+                className="w-full min-h-[44px] px-gutter-md rounded-md bg-surface-container-high border border-outline font-body text-body-md text-on-surface focus:outline-none focus:border-primary"
+              >
+                {GEMINI_VISION_MODELS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <span className="font-body text-body-sm text-on-surface-variant">
+                {GEMINI_VISION_MODELS.find((m) => m.id === geminiModel)?.description}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-gutter-sm">
+              <button
+                type="button"
+                disabled={
+                  geminiKeyDraft.trim() === savedGeminiKey ||
+                  geminiKeyDraft.trim().length < 10
+                }
+                onClick={() => {
+                  const clean = geminiKeyDraft.trim();
+                  setStoredGeminiApiKey(clean);
+                  setSavedGeminiKey(clean);
+                  setGeminiTestFeedback(null);
+                  onNotify('API key de Gemini guardada en este dispositivo.');
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[42px] px-gutter-md rounded-md bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-container transition-colors disabled:opacity-40"
+              >
+                <Check className="w-4 h-4" aria-hidden="true" />
+                <span>Guardar clave</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={testingGemini || geminiKeyDraft.trim().length < 10}
+                onClick={async () => {
+                  const clean = geminiKeyDraft.trim();
+                  setStoredGeminiApiKey(clean);
+                  setSavedGeminiKey(clean);
+                  setTestingGemini(true);
+                  setGeminiTestFeedback(null);
+                  const res = await testGeminiConnection(clean, geminiModel);
+                  setTestingGemini(false);
+                  if (res.ok) {
+                    const text = `Conexión verificada (${res.modelUsed ?? geminiModel}).`;
+                    setGeminiTestFeedback({ ok: true, text });
+                    onNotify(text);
+                  } else {
+                    const text = res.error ?? 'No se pudo verificar la clave.';
+                    setGeminiTestFeedback({ ok: false, text });
+                    onNotify(text, 'error');
+                  }
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[42px] px-gutter-md rounded-md bg-surface-container-high border border-outline text-on-surface font-label text-label-md hover:border-primary hover:text-primary transition-colors disabled:opacity-40"
+              >
+                {testingGemini ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    <span>Probando...</span>
+                  </>
+                ) : (
+                  <span>Probar conexión</span>
+                )}
+              </button>
+
+              {savedGeminiKey && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStoredGeminiApiKey('');
+                    setSavedGeminiKey('');
+                    setGeminiKeyDraft('');
+                    setGeminiTestFeedback(null);
+                    onNotify('API key eliminada del dispositivo.', 'info');
+                  }}
+                  aria-label="Eliminar API key"
+                  title="Eliminar clave"
+                  className="shrink-0 inline-flex items-center justify-center w-11 h-[42px] rounded-md bg-surface-container-high border border-outline text-on-surface-variant hover:border-error hover:text-error transition-colors"
+                >
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            {geminiTestFeedback && (
+              <p
+                className={`font-body text-body-sm ${
+                  geminiTestFeedback.ok ? 'text-primary' : 'text-error'
+                }`}
+              >
+                {geminiTestFeedback.text}
+              </p>
+            )}
+
+            <div className="pt-gutter-xs border-t border-outline-variant flex flex-col gap-gutter-sm">
+              <button
+                type="button"
+                onClick={() => setShowGeminiGuide((v) => !v)}
+                className="flex items-center justify-between gap-2 text-left font-label text-label-sm text-secondary hover:underline"
+              >
+                <span>¿Cómo obtener tu clave gratuita en 4 pasos?</span>
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform ${showGeminiGuide ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {showGeminiGuide && (
+                <div className="flex flex-col gap-gutter-sm font-body text-body-sm text-on-surface-variant">
+                  <ol className="list-decimal list-inside flex flex-col gap-1">
+                    <li>Abre Google AI Studio con tu cuenta de Google.</li>
+                    <li>Toca <strong className="text-on-surface font-medium">Create API key</strong>.</li>
+                    <li>Copia la clave que empieza con <code className="font-mono text-on-surface">AIza...</code>.</li>
+                    <li>Pégala arriba y toca <strong className="text-on-surface font-medium">Probar conexión</strong>.</li>
+                  </ol>
+                  <a
+                    href="https://aistudio.google.com/apikey"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-gutter-md rounded-md bg-secondary-container border border-secondary/50 text-on-secondary-container font-label text-label-sm hover:border-secondary transition-colors"
+                  >
+                    <span>Abrir Google AI Studio</span>
+                    <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  </a>
+                </div>
+              )}
+            </div>
+          </article>
+        </section>
+
+        {/* 5. Respaldo local (Offline) */}
         <section aria-labelledby="heading-respaldo" className="flex flex-col gap-gutter-md">
           <h2 id="heading-respaldo" className="font-headline text-headline-md text-on-surface">
             Respaldo local (Offline)

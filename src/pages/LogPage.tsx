@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Camera,
   Check,
   Clock,
   Pencil,
@@ -14,6 +15,7 @@ import {
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/database';
 import type {
+  ComboIngredient,
   CookState,
   FoodCategory,
   FoodItem,
@@ -27,6 +29,7 @@ import { ComboDetailSheet } from '../components/ComboDetailSheet';
 import { PortionBottomSheet } from '../components/PortionBottomSheet';
 import { CreateFoodOrComboSheet } from '../components/CreateFoodOrComboSheet';
 import { QuickAddBottomSheet } from '../components/QuickAddBottomSheet';
+import { PlatePhotoAnalyzerSheet } from '../components/PlatePhotoAnalyzerSheet';
 import {
   BarcodeScannerSheet,
   type ScannedProductDraft,
@@ -81,6 +84,7 @@ interface LogPageProps {
   preselectedSlot: MealSlot | null;
   onClearPreselectedSlot: () => void;
   onOpenMenusTab: () => void;
+  onOpenSettingsTab: () => void;
   onLogCombo: (
     combo: MealCombo,
     slot: MealSlot,
@@ -111,6 +115,17 @@ interface LogPageProps {
     carbohidratosG: number;
     grasasG: number;
   }) => Promise<void>;
+  onLogAnalyzedPlate: (payload: {
+    nombre: string;
+    slot: MealSlot;
+    cantidadTexto: string;
+    kcal: number;
+    proteinaG: number;
+    carbohidratosG: number;
+    grasasG: number;
+    ingredientes: ComboIngredient[];
+    saveAsCombo: boolean;
+  }) => Promise<void>;
   onNotify: (text: string, tone?: 'success' | 'warning' | 'error' | 'info') => void;
 }
 
@@ -120,9 +135,11 @@ export function LogPage({
   preselectedSlot,
   onClearPreselectedSlot,
   onOpenMenusTab,
+  onOpenSettingsTab,
   onLogCombo,
   onLogFood,
   onQuickAdd,
+  onLogAnalyzedPlate,
   onNotify,
 }: LogPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -144,6 +161,7 @@ export function LogPage({
 
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [photoAnalyzerOpen, setPhotoAnalyzerOpen] = useState(false);
   const [recentAddedKey, setRecentAddedKey] = useState<string | null>(null);
 
   const foods = useLiveQuery(() => db.foods.orderBy('nombre').toArray(), []) ?? [];
@@ -356,6 +374,16 @@ export function LogPage({
               </button>
             )}
           </div>
+
+          <button
+            type="button"
+            onClick={() => setPhotoAnalyzerOpen(true)}
+            aria-label="Analizar plato con foto (IA)"
+            title="Analizar plato con foto (IA)"
+            className="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-md bg-primary-container/60 border border-primary/50 text-primary hover:bg-primary-container transition-colors active:scale-95"
+          >
+            <Camera className="w-5 h-5" aria-hidden="true" />
+          </button>
 
           <button
             type="button"
@@ -873,6 +901,15 @@ export function LogPage({
           setScannedDraft(draft);
           setCreateSheetOpen(true);
         }}
+      />
+
+      <PlatePhotoAnalyzerSheet
+        open={photoAnalyzerOpen}
+        initialSlot={effectiveSheetSlot}
+        existingFoods={foods}
+        onClose={() => setPhotoAnalyzerOpen(false)}
+        onOpenSettings={onOpenSettingsTab}
+        onConfirmMeal={onLogAnalyzedPlate}
       />
     </div>
   );

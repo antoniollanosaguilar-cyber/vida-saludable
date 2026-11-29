@@ -4,6 +4,7 @@ import { db } from './db/database';
 import { DEFAULT_PROFILE, ensureSeedData } from './db/seedData';
 import { calculateDailyTargets } from './engine/nutritionEngine';
 import type {
+  ComboIngredient,
   CookState,
   DayMenuTemplate,
   FoodItem,
@@ -374,6 +375,60 @@ export function App() {
     [selectedDate, showToast],
   );
 
+  const handleLogAnalyzedPlate = useCallback(
+    async (payload: {
+      nombre: string;
+      slot: MealSlot;
+      cantidadTexto: string;
+      kcal: number;
+      proteinaG: number;
+      carbohidratosG: number;
+      grasasG: number;
+      ingredientes: ComboIngredient[];
+      saveAsCombo: boolean;
+    }) => {
+      const insertedId = await db.mealLogs.add({
+        fecha: selectedDate,
+        slot: payload.slot,
+        nombre: payload.nombre,
+        cantidadTexto: payload.cantidadTexto,
+        kcal: payload.kcal,
+        proteinaG: payload.proteinaG,
+        carbohidratosG: payload.carbohidratosG,
+        grasasG: payload.grasasG,
+        createdAt: Date.now(),
+      });
+
+      if (payload.saveAsCombo) {
+        await db.combos.add({
+          nombre: payload.nombre,
+          slotSugerido: payload.slot,
+          ingredientes: payload.ingredientes,
+          totalKcal: payload.kcal,
+          totalProteinaG: payload.proteinaG,
+          totalCarbsG: payload.carbohidratosG,
+          totalGrasasG: payload.grasasG,
+        });
+      }
+
+      showToast(
+        payload.saveAsCombo
+          ? `${payload.nombre} registrado y guardado en Mis menús`
+          : `${payload.nombre} (${payload.kcal} kcal) añadido a ${MEAL_SLOT_LABELS[payload.slot]}`,
+        {
+          tone: 'success',
+          actionLabel: 'Deshacer',
+          onAction: () => {
+            if (insertedId !== undefined) {
+              void db.mealLogs.delete(insertedId);
+            }
+          },
+        },
+      );
+    },
+    [selectedDate, showToast],
+  );
+
   const handleUpdateMeal = useCallback(
     async (updated: MealLogEntry) => {
       if (updated.id === undefined) return;
@@ -453,9 +508,11 @@ export function App() {
           preselectedSlot={preselectedSlot}
           onClearPreselectedSlot={() => setPreselectedSlot(null)}
           onOpenMenusTab={() => setActiveTab('menus')}
+          onOpenSettingsTab={() => setActiveTab('settings')}
           onLogCombo={handleLogCombo}
           onLogFood={handleLogFood}
           onQuickAdd={handleQuickAdd}
+          onLogAnalyzedPlate={handleLogAnalyzedPlate}
           onNotify={(text, tone) => showToast(text, { tone })}
         />
       )}
