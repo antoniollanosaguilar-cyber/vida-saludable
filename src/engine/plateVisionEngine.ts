@@ -310,7 +310,7 @@ export async function testGeminiConnection(
   }
 
   const { GoogleGenAI } = await import('@google/genai');
-  const client = new GoogleGenAI({ apiKey: cleanKey });
+  const client = new GoogleGenAI({ apiKey: cleanKey, apiVersion: 'v1beta' });
   const chain = buildFallbackChain(preferredModel);
 
   let lastError: unknown = null;
@@ -320,6 +320,7 @@ export async function testGeminiConnection(
     try {
       const interaction = await client.interactions.create(
         {
+          api_version: 'v1beta',
           model,
           store: false,
           input: 'Responde únicamente: OK',
@@ -366,7 +367,7 @@ export async function analyzePlatePhotos(params: {
   }
 
   const { GoogleGenAI } = await import('@google/genai');
-  const client = new GoogleGenAI({ apiKey: cleanKey });
+  const client = new GoogleGenAI({ apiKey: cleanKey, apiVersion: 'v1beta' });
 
   const anglesSummary = params.photos
     .map((p, idx) => `Imagen ${idx + 1}: ${PHOTO_ANGLE_META[p.angle].label} (${PHOTO_ANGLE_META[p.angle].hint})`)
@@ -413,10 +414,16 @@ export async function analyzePlatePhotos(params: {
     try {
       const interaction = await client.interactions.create(
         {
+          api_version: 'v1beta',
           model,
           store: false,
           system_instruction: SYSTEM_INSTRUCTION,
-          input: inputBlocks,
+          input: [
+            {
+              type: 'user_input',
+              content: inputBlocks,
+            },
+          ],
           response_format: {
             type: 'text',
             mime_type: 'application/json',
